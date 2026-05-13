@@ -1,0 +1,1128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>账单分析器</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0d1117;--bg2:#161b22;--bg3:#21262d;
+  --border:#30363d;--text:#e6edf3;--muted:#8b949e;
+  --purple:#a78bfa;--purple2:#7c3aed;
+  --green:#3fb950;--red:#f85149;--blue:#58a6ff;--orange:#e3b341;
+}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;font-size:14px}
+/* header */
+.header{background:var(--bg2);border-bottom:1px solid var(--border);padding:16px 24px;display:flex;align-items:center;gap:12px}
+.header h1{font-size:18px;font-weight:600;letter-spacing:-.3px}
+.header .logo{width:32px;height:32px;background:linear-gradient(135deg,var(--purple2),var(--blue));border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:18px}
+.header .subtitle{color:var(--muted);font-size:12px;margin-left:auto}
+.container{max-width:1400px;margin:0 auto;padding:24px}
+/* upload */
+.upload-area{border:2px dashed var(--border);border-radius:12px;padding:48px 24px;text-align:center;cursor:pointer;transition:all .2s;background:var(--bg2)}
+.upload-area:hover,.upload-area.drag-over{border-color:var(--purple);background:rgba(124,58,237,.08)}
+.upload-area .icon{font-size:48px;margin-bottom:16px}
+.upload-area h2{font-size:16px;margin-bottom:8px}
+.upload-area p{color:var(--muted);font-size:13px;margin-bottom:20px}
+.format-chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:20px}
+.chip{background:var(--bg3);border:1px solid var(--border);border-radius:20px;padding:4px 12px;font-size:12px;color:var(--muted)}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:8px;border:none;cursor:pointer;font-size:13px;font-weight:500;transition:all .15s}
+.btn-primary{background:var(--purple2);color:#fff}
+.btn-primary:hover{background:#6d28d9}
+.btn-outline{background:transparent;border:1px solid var(--border);color:var(--text)}
+.btn-outline:hover{border-color:var(--purple);color:var(--purple)}
+.btn-sm{padding:5px 10px;font-size:12px}
+#dashboard{display:none}
+/* stats */
+.stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:24px}
+.stat-card{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:20px}
+.stat-card .label{color:var(--muted);font-size:12px;margin-bottom:6px}
+.stat-card .value{font-size:22px;font-weight:700;letter-spacing:-.5px}
+.stat-card .sub{color:var(--muted);font-size:11px;margin-top:4px}
+.value.red{color:var(--red)}.value.green{color:var(--green)}.value.blue{color:var(--blue)}
+/* filters */
+.filters{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:24px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.filter-group{display:flex;align-items:center;gap:8px}
+.filter-group label{color:var(--muted);font-size:12px;white-space:nowrap}
+select,input[type=text],input[type=search],input[type=password]{background:var(--bg3);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:6px 10px;font-size:13px;outline:none;transition:border-color .15s}
+select:focus,input:focus{border-color:var(--purple)}
+input[type=search]{width:200px}
+.type-toggle{display:flex;gap:4px;background:var(--bg3);border-radius:8px;padding:3px}
+.type-toggle button{background:none;border:none;color:var(--muted);padding:4px 10px;border-radius:6px;cursor:pointer;font-size:12px;transition:all .15s}
+.type-toggle button.active{background:var(--purple2);color:#fff}
+/* dedup toggle switch */
+.toggle-sw{width:36px;height:20px;background:var(--bg3);border:1px solid var(--border);border-radius:10px;cursor:pointer;position:relative;transition:background .2s;flex-shrink:0}
+.toggle-sw.on{background:var(--purple2);border-color:var(--purple2)}
+.toggle-sw::after{content:'';position:absolute;width:14px;height:14px;background:#fff;border-radius:50%;top:2px;left:2px;transition:left .15s}
+.toggle-sw.on::after{left:18px}
+/* charts */
+.charts-row{display:grid;grid-template-columns:1fr 1.8fr;gap:16px;margin-bottom:24px}
+.chart-card{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:20px}
+.chart-card h3{font-size:14px;font-weight:600;margin-bottom:16px;color:var(--muted)}
+.chart-wrap{position:relative;height:280px}
+/* table */
+.table-card{background:var(--bg2);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.table-header{padding:16px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.table-header h3{font-size:14px;font-weight:600}
+.table-info{color:var(--muted);font-size:12px}
+.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;table-layout:fixed}
+th{text-align:left;padding:10px 16px;font-size:12px;color:var(--muted);font-weight:500;border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;position:relative;overflow:hidden}
+th:hover{color:var(--text)}
+th.sort-asc::after{content:" ↑"}
+th.sort-desc::after{content:" ↓"}
+td{padding:10px 16px;border-bottom:1px solid rgba(48,54,61,.5);font-size:13px;vertical-align:middle;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* resize handle */
+.rh{position:absolute;top:0;right:0;width:5px;height:100%;cursor:col-resize;z-index:2;transition:background .1s}
+.rh:hover,.rh.dragging{background:var(--purple);opacity:.7}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:rgba(255,255,255,.02)}
+tr.is-dup td{opacity:.45}
+.amount-neg{color:var(--red);font-weight:500}
+.amount-pos{color:var(--green);font-weight:500}
+.cat-badge{display:inline-block;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:500}
+.source-badge{display:inline-block;padding:2px 6px;border-radius:4px;font-size:10px;background:var(--bg3);color:var(--muted)}
+.dup-badge{display:inline-block;padding:2px 6px;border-radius:4px;font-size:10px;background:rgba(248,81,73,.15);color:var(--red);margin-left:4px}
+/* pagination */
+.pagination{display:flex;align-items:center;justify-content:center;gap:6px;padding:16px}
+.page-btn{background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:5px 10px;border-radius:6px;cursor:pointer;font-size:12px;transition:all .15s}
+.page-btn:hover:not(:disabled){border-color:var(--purple);color:var(--purple)}
+.page-btn.active{background:var(--purple2);border-color:var(--purple2);color:#fff}
+.page-btn:disabled{opacity:.4;cursor:default}
+.file-list{margin-top:16px;display:flex;flex-direction:column;gap:6px;max-height:120px;overflow-y:auto}
+.file-item{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:12px;display:flex;align-items:center;gap:8px}
+.file-item .fi-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-item .fi-ok{color:var(--green);font-size:11px;white-space:nowrap}
+.file-item .fi-err{color:var(--red);font-size:11px}
+/* toast */
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:10px 18px;font-size:13px;z-index:2000;box-shadow:0 8px 32px rgba(0,0,0,.4);display:none;pointer-events:none}
+.empty-state{padding:48px;text-align:center;color:var(--muted)}
+/* ── Password modal ─────────────────────────────────────────── */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:1500;display:none;align-items:center;justify-content:center}
+.modal-overlay.show{display:flex}
+.modal-box{background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:28px;width:360px;max-width:90vw}
+.modal-box h3{font-size:16px;font-weight:600;margin-bottom:6px}
+.modal-box p{color:var(--muted);font-size:13px;margin-bottom:16px;word-break:break-all}
+.modal-box input{width:100%;margin-bottom:14px}
+.modal-actions{display:flex;gap:8px}
+/* ── AI Chat ────────────────────────────────────────────────── */
+.ai-fab{position:fixed;bottom:28px;right:28px;width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,var(--purple2),var(--blue));border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 4px 24px rgba(124,58,237,.55);z-index:900;transition:transform .2s}
+.ai-fab:hover{transform:scale(1.1)}
+.ai-panel{position:fixed;bottom:90px;right:28px;width:390px;max-height:560px;background:var(--bg2);border:1px solid var(--border);border-radius:16px;display:none;flex-direction:column;z-index:901;box-shadow:0 16px 48px rgba(0,0,0,.6);overflow:hidden}
+.ai-panel.open{display:flex}
+.ai-head{padding:14px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px}
+.ai-head .ai-title{font-size:14px;font-weight:600;flex:1}
+.ai-head button{background:none;border:none;color:var(--muted);cursor:pointer;font-size:16px;padding:2px 6px;border-radius:6px}
+.ai-head button:hover{background:var(--bg3);color:var(--text)}
+.ai-msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;min-height:200px}
+.ai-msg{max-width:88%;padding:10px 13px;border-radius:12px;font-size:13px;line-height:1.55;word-break:break-word;white-space:pre-wrap}
+.ai-msg.user{background:var(--purple2);color:#fff;align-self:flex-end;border-bottom-right-radius:4px}
+.ai-msg.assistant{background:var(--bg3);color:var(--text);align-self:flex-start;border-bottom-left-radius:4px}
+.ai-msg.thinking{color:var(--muted);font-style:italic}
+.ai-foot{padding:12px;border-top:1px solid var(--border);display:flex;gap:8px}
+.ai-foot textarea{flex:1;background:var(--bg3);border:1px solid var(--border);border-radius:10px;color:var(--text);padding:8px 12px;font-size:13px;resize:none;outline:none;font-family:inherit;min-height:40px;max-height:100px}
+.ai-foot textarea:focus{border-color:var(--purple)}
+.ai-send{background:var(--purple2);border:none;color:#fff;width:36px;height:36px;border-radius:8px;cursor:pointer;font-size:16px;flex-shrink:0;align-self:flex-end;transition:background .15s}
+.ai-send:hover{background:#6d28d9}
+.ai-send:disabled{opacity:.4;cursor:default}
+.ai-key-row{padding:10px 14px;background:rgba(124,58,237,.1);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.ai-key-row input{flex:1;font-size:12px}
+.ai-key-row button{background:var(--purple2);border:none;color:#fff;padding:4px 10px;border-radius:6px;cursor:pointer;font-size:11px;white-space:nowrap}
+/* quick prompts */
+.ai-quick{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 10px}
+.ai-qbtn{background:var(--bg3);border:1px solid var(--border);border-radius:16px;color:var(--muted);padding:4px 10px;font-size:11px;cursor:pointer;transition:all .15s}
+.ai-qbtn:hover{border-color:var(--purple);color:var(--purple)}
+@media(max-width:768px){
+  .stats-grid{grid-template-columns:repeat(2,1fr)}
+  .charts-row{grid-template-columns:1fr}
+  .filters{flex-direction:column;align-items:flex-start}
+  .ai-panel{right:0;bottom:0;width:100vw;max-height:70vh;border-radius:16px 16px 0 0}
+  .ai-fab{bottom:16px;right:16px}
+}
+</style>
+</head>
+<body>
+<div class="header">
+  <div class="logo">📊</div>
+  <div><h1>账单分析器</h1></div>
+  <span class="subtitle">数据仅在本地浏览器处理，不上传服务器</span>
+</div>
+
+<div class="container">
+  <div id="upload-section">
+    <div class="upload-area" id="drop-zone">
+      <div class="icon">📁</div>
+      <h2>拖放文件或点击上传</h2>
+      <p>支持多文件同时上传，数据将自动合并</p>
+      <div class="format-chips">
+        <span class="chip">招商银行 PDF</span>
+        <span class="chip">中国银行 PDF</span>
+        <span class="chip">微信支付 XLSX</span>
+        <span class="chip">支付宝 CSV</span>
+      </div>
+      <button class="btn btn-primary" onclick="document.getElementById('file-input').click()">选择文件</button>
+      <input type="file" id="file-input" multiple accept=".pdf,.xlsx,.xls,.csv" style="display:none">
+    </div>
+    <div class="file-list" id="file-list"></div>
+  </div>
+
+  <div id="dashboard">
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="label">总支出</div>
+        <div class="value green" id="stat-expense">¥0</div>
+        <div class="sub" id="stat-expense-count">0 笔</div>
+      </div>
+      <div class="stat-card">
+        <div class="label">总收入</div>
+        <div class="value red" id="stat-income">¥0</div>
+        <div class="sub" id="stat-income-count">0 笔</div>
+      </div>
+      <div class="stat-card">
+        <div class="label">净收支</div>
+        <div class="value blue" id="stat-net">¥0</div>
+        <div class="sub" id="stat-months">0 个月</div>
+      </div>
+      <div class="stat-card">
+        <div class="label">交易总数</div>
+        <div class="value" id="stat-count">0</div>
+        <div class="sub" id="stat-sources">来源：—</div>
+      </div>
+    </div>
+
+    <div class="filters">
+      <div class="filter-group">
+        <label>月份</label>
+        <select id="filter-month"><option value="">全部</option></select>
+      </div>
+      <div class="filter-group">
+        <label>分类</label>
+        <select id="filter-category"><option value="">全部</option></select>
+      </div>
+      <div class="filter-group">
+        <label>来源</label>
+        <select id="filter-source"><option value="">全部</option></select>
+      </div>
+      <div class="filter-group">
+        <label>类型</label>
+        <div class="type-toggle">
+          <button class="active" data-type="">全部</button>
+          <button data-type="expense">支出</button>
+          <button data-type="income">收入</button>
+        </div>
+      </div>
+      <div class="filter-group">
+        <label>智能去重</label>
+        <div class="toggle-sw" id="dedup-toggle" onclick="toggleDedup()"></div>
+        <span id="dedup-label" style="color:var(--muted);font-size:12px">已关闭</span>
+      </div>
+      <div class="filter-group" style="margin-left:auto">
+        <input type="search" id="search-input" placeholder="搜索摘要/对手方…">
+      </div>
+      <button class="btn btn-outline btn-sm" onclick="addMoreFiles()">+ 继续添加</button>
+    </div>
+
+    <div class="charts-row">
+      <div class="chart-card">
+        <h3>支出分类占比</h3>
+        <div class="chart-wrap"><canvas id="pie-chart"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <h3>月度收支趋势</h3>
+        <div class="chart-wrap"><canvas id="bar-chart"></canvas></div>
+      </div>
+    </div>
+
+    <div class="table-card">
+      <div class="table-header">
+        <h3>交易明细</h3>
+        <span class="table-info" id="table-info"></span>
+      </div>
+      <div class="table-wrap">
+        <table id="bill-table">
+          <thead>
+            <tr>
+              <th data-sort="date" style="width:102px">日期</th>
+              <th data-sort="description" style="width:210px">摘要</th>
+              <th data-sort="counterparty" style="width:240px">对手方</th>
+              <th data-sort="category" style="width:90px">分类</th>
+              <th data-sort="amount" style="width:120px;text-align:right">金额</th>
+              <th style="width:130px">来源</th>
+            </tr>
+          </thead>
+          <tbody id="table-body"></tbody>
+        </table>
+      </div>
+      <div class="pagination" id="pagination"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Password modal -->
+<div class="modal-overlay" id="pwd-modal">
+  <div class="modal-box">
+    <h3>🔒 PDF 受密码保护</h3>
+    <p id="pwd-filename" style="margin-bottom:12px"></p>
+    <input type="password" id="pwd-input" placeholder="请输入 PDF 密码" style="width:100%;margin-bottom:14px">
+    <div class="modal-actions">
+      <button class="btn btn-primary" onclick="pwdConfirm()">确认</button>
+      <button class="btn btn-outline" onclick="pwdCancel()">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- AI Chat -->
+<button class="ai-fab" onclick="toggleAI()" title="AI 账单助手">✨</button>
+<div class="ai-panel" id="ai-panel">
+  <div class="ai-head">
+    <span style="font-size:18px">✨</span>
+    <span class="ai-title">AI 账单助手</span>
+    <button onclick="showKeyInput()" title="设置 API Key">🔑</button>
+    <button onclick="clearChat()" title="清空对话">🗑</button>
+    <button onclick="toggleAI()" title="关闭">✕</button>
+  </div>
+  <div class="ai-key-row" id="ai-key-row" style="display:none">
+    <input type="password" id="ai-key-input" placeholder="请输入Google Gemini API Key">
+    <button onclick="saveApiKey()">保存</button>
+  </div>
+  <div class="ai-msgs" id="ai-msgs">
+    <div class="ai-msg assistant">你好！我是你的 AI 账单助手，可以帮你分析消费数据。上传账单后直接问我吧，例如：<br><br>• 上个月花钱最多在哪里？<br>• 帮我分析消费习惯<br>• 餐饮花了多少？</div>
+  </div>
+  <div class="ai-quick" id="ai-quick">
+    <button class="ai-qbtn" onclick="quickAsk('帮我总结最近的消费情况')">消费总结</button>
+    <button class="ai-qbtn" onclick="quickAsk('哪个分类花钱最多？')">最大开销</button>
+    <button class="ai-qbtn" onclick="quickAsk('分析我的消费习惯，给出建议')">消费建议</button>
+    <button class="ai-qbtn" onclick="quickAsk('有哪些不寻常的大额支出？')">大额支出</button>
+  </div>
+  <div class="ai-foot">
+    <textarea id="ai-input" placeholder="问我关于账单的任何问题…" rows="1"
+      onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendAI()}"></textarea>
+    <button class="ai-send" id="ai-send-btn" onclick="sendAI()">➤</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ─── PDF.js worker ────────────────────────────────────────────────────────────
+if(typeof pdfjsLib !== 'undefined')
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+// ─── State ────────────────────────────────────────────────────────────────────
+const S = {
+  transactions: [],
+  filtered: [],
+  page: 1,
+  pageSize: 50,
+  sortKey: 'date',
+  sortDir: -1,
+  dedup: false,
+  filters: { month:'', category:'', source:'', type:'', search:'' }
+};
+
+// ─── Categories ───────────────────────────────────────────────────────────────
+const CAT_KW = {
+  '餐饮':    ['餐','饭店','外卖','美团','饿了么','麦当劳','mcdonald','kfc','肯德基','星巴克','starbucks',
+              '咖啡','奶茶','火锅','烧烤','面包','蛋糕','甜品','全家','罗森','7-11','711','便利店',
+              '小吃','早餐','午餐','晚餐','堂食','快餐','pizza','汉堡','寿司','拉面','粥','喜茶','瑞幸'],
+  '购物':    ['淘宝','京东','天猫','拼多多','唯品会','超市','商场','百货','沃尔玛','家乐福',
+              '华润','大润发','屈臣氏','名创','优衣库','zara','h&m','网购','购物','商品','苹果'],
+  '交通':    ['滴滴','出行','地铁','公交','高铁','火车','机场','加油','停车','摩拜','哈啰',
+              '青桔','嘀嗒','出租','打车','uber','专车','顺风车','12306','过路费','高速','铁路'],
+  '娱乐':    ['电影','ktv','游戏','音乐','视频','爱奇艺','优酷','bilibili','b站','网易云',
+              '腾讯视频','抖音','steam','网吧','游乐','演出','票务','大麦','猫眼','脱口秀'],
+  '旅行':    ['酒店','民宿','景区','旅游','携程','去哪儿','飞猪','同程','机票','住宿',
+              '宾馆','度假','旅行','青旅','如家','汉庭','希尔顿','万豪','格林'],
+  '医疗':    ['医院','药店','诊所','药房','医疗','挂号','体检','药品','门诊','住院','健康'],
+  '教育':    ['学校','培训','书店','课程','教育','学费','新东方','作业帮','考试','学习','网课'],
+  '生活缴费':['水费','电费','燃气','话费','宽带','物业','房租','缴费','充值','电话费','移动','联通','电信'],
+  '转账':    ['转账','还款','红包','收款','汇款','代发','借款','还钱'],
+};
+const CAT_COLORS = {
+  '餐饮':'#FF6B6B','购物':'#4ECDC4','交通':'#45B7D1','娱乐':'#A29BFE',
+  '旅行':'#FDCB6E','医疗':'#E17055','教育':'#74B9FF','生活缴费':'#00CEC9',
+  '转账':'#6C5CE7','其他':'#636E72'
+};
+function categorize(desc, cp) {
+  const t = (desc+' '+cp).toLowerCase();
+  for(const [cat,kws] of Object.entries(CAT_KW))
+    if(kws.some(k=>t.includes(k))) return cat;
+  return '其他';
+}
+
+// ─── Utils ────────────────────────────────────────────────────────────────────
+function fmtMoney(n){return '¥'+Math.abs(n).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})}
+function fmtDate(d){if(!d)return '';const dt=d instanceof Date?d:new Date(d);return dt.toISOString().slice(0,10)}
+function toYM(d){if(!d)return '';const dt=d instanceof Date?d:new Date(d);return dt.toISOString().slice(0,7)}
+let idC=0; function mkId(){return ++idC}
+let _toastT=null;
+function showToast(msg,dur=3000){
+  const t=document.getElementById('toast');
+  t.textContent=msg;t.style.display='block';
+  if(_toastT)clearTimeout(_toastT);
+  _toastT=setTimeout(()=>t.style.display='none',dur);
+}
+
+// ─── Password modal ───────────────────────────────────────────────────────────
+let _pwdResolve=null;
+function promptPassword(filename){
+  document.getElementById('pwd-filename').textContent='文件：'+filename;
+  document.getElementById('pwd-input').value='';
+  document.getElementById('pwd-modal').classList.add('show');
+  setTimeout(()=>document.getElementById('pwd-input').focus(),100);
+  return new Promise(res=>{_pwdResolve=res});
+}
+function pwdConfirm(){
+  const v=document.getElementById('pwd-input').value;
+  document.getElementById('pwd-modal').classList.remove('show');
+  if(_pwdResolve){_pwdResolve(v);_pwdResolve=null}
+}
+function pwdCancel(){
+  document.getElementById('pwd-modal').classList.remove('show');
+  if(_pwdResolve){_pwdResolve(null);_pwdResolve=null}
+}
+document.getElementById('pwd-input').addEventListener('keydown',e=>{if(e.key==='Enter')pwdConfirm()});
+
+// ─── PDF text extraction (position-based) ────────────────────────────────────
+async function extractPDFLines(buf, password){
+  const loadTask = pdfjsLib.getDocument({data:buf, password:password||''});
+  const pdf = await loadTask.promise;
+  const allLines=[];
+  for(let p=1;p<=pdf.numPages;p++){
+    const page=await pdf.getPage(p);
+    const tc=await page.getTextContent({normalizeWhitespace:true});
+    const rows={};
+    for(const item of tc.items){
+      if(!item.str.trim()) continue;
+      const y=Math.round(item.transform[5]/4)*4;
+      if(!rows[y]) rows[y]=[];
+      rows[y].push({str:item.str.trim(),x:item.transform[4]});
+    }
+    const ys=Object.keys(rows).map(Number).sort((a,b)=>b-a);
+    for(const y of ys){
+      const line=rows[y].sort((a,b)=>a.x-b.x).map(i=>i.str).join(' ');
+      if(line.trim()) allLines.push(line.trim());
+    }
+  }
+  return allLines;
+}
+
+// ─── CMB parser ───────────────────────────────────────────────────────────────
+function parseCMB(lines){
+  const txns=[];
+  const dateRe=/^(\d{4}[-\/]\d{2}[-\/]\d{2}|\d{2}\/\d{2})/;
+  const curRe=/\b(CNY|USD|EUR|HKD|GBP|JPY|CAD|AUD)\b/i;
+  const curYear=new Date().getFullYear();
+  for(const line of lines){
+    if(!dateRe.test(line)) continue;
+    const parts=line.split(/\s+/);
+    if(parts.length<3) continue;
+    let dateStr=parts[0],currency='CNY',amount=null,amtIdx=-1;
+    let si=1;
+    if(curRe.test(parts[1])){currency=parts[1].toUpperCase();si=2}
+    for(let i=si;i<parts.length;i++){
+      if(/^-?[\d,]+\.\d{2}$/.test(parts[i])){amount=parseFloat(parts[i].replace(/,/g,''));amtIdx=i;break}
+    }
+    if(amount===null) continue;
+    const descParts=parts.slice(amtIdx+1);
+    let date;
+    if(/^\d{4}/.test(dateStr)) date=new Date(dateStr.replace(/\//g,'-'));
+    else{
+      date=new Date(`${curYear}-${dateStr.replace('/','-')}`);
+      if(date>new Date()) date=new Date(`${curYear-1}-${dateStr.replace('/','-')}`);
+    }
+    if(isNaN(date)) continue;
+    const description=descParts.slice(0,2).join(' ').trim()||'—';
+    const counterparty=descParts.slice(2).join(' ').trim()||'';
+    txns.push({id:mkId(),date,dateStr:fmtDate(date),ym:toYM(date),
+      amount,currency,description,counterparty,
+      category:categorize(description,counterparty),
+      type:amount>0?'income':'expense',source:'cmb',isDup:false});
+  }
+  return txns;
+}
+
+// ─── BOC parser ───────────────────────────────────────────────────────────────
+function parseBOC(lines){
+  const txns=[];
+  const dateRe=/^(\d{4}[-\/]\d{2}[-\/]\d{2})/;
+  for(const line of lines){
+    if(!dateRe.test(line)) continue;
+    const parts=line.split(/\s+/);
+    if(parts.length<3) continue;
+    const date=new Date(parts[0].replace(/\//g,'-'));
+    if(isNaN(date)) continue;
+    const amounts=[],descToks=[];
+    for(let i=1;i<parts.length;i++){
+      const c=parts[i].replace(/[,，（）()]/g,'');
+      if(/^-?[\d]+\.\d{2}$/.test(c)) amounts.push(parseFloat(c));
+      else descToks.push(parts[i]);
+    }
+    if(!amounts.length) continue;
+    const amount=amounts[0];
+    const description=descToks.slice(0,3).join(' ').trim()||'—';
+    const counterparty=descToks.slice(3).join(' ').trim()||'';
+    txns.push({id:mkId(),date,dateStr:fmtDate(date),ym:toYM(date),
+      amount,currency:'CNY',description,counterparty,
+      category:categorize(description,counterparty),
+      type:amount>0?'income':'expense',source:'boc',isDup:false});
+  }
+  return txns;
+}
+
+function detectBank(lines){
+  const h=lines.slice(0,30).join(' ');
+  if(/招商银行|招行|信用卡账单/.test(h)) return 'cmb';
+  if(/中国银行|中行/.test(h)) return 'boc';
+  return 'cmb';
+}
+
+// ─── PDF file parser (with password retry) ───────────────────────────────────
+async function parsePDFFile(file, password){
+  const buf=await file.arrayBuffer();
+  let lines;
+  try {
+    lines=await extractPDFLines(buf, password);
+  } catch(err){
+    // PasswordException: code 1=need password, code 2=wrong password
+    if(err.name==='PasswordException'||err.code===1||err.code===2){
+      const msg=err.code===2?'密码错误，请重新输入':'';
+      if(msg) showToast(msg,2000);
+      const pwd=await promptPassword(file.name);
+      if(pwd===null) throw new Error('已取消密码输入');
+      return parsePDFFile(file, pwd); // retry with new password (use original file)
+    }
+    throw err;
+  }
+  const bank=detectBank(lines);
+  if(bank==='boc') return parseBOC(lines);
+  const r=parseCMB(lines);
+  return r.length>0?r:parseBOC(lines);
+}
+
+// ─── WeChat XLSX parser ───────────────────────────────────────────────────────
+function parseWeChat(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=e=>{
+      try{
+        const wb=XLSX.read(e.target.result,{type:'array',cellDates:true});
+        const ws=wb.Sheets[wb.SheetNames[0]];
+        const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:false});
+        let hIdx=-1;
+        for(let i=0;i<rows.length;i++){
+          if(rows[i]&&rows[i].some(c=>String(c||'').includes('交易时间'))){hIdx=i;break}
+        }
+        if(hIdx<0){resolve([]);return}
+        const headers=rows[hIdx].map(c=>String(c||'').trim());
+        const ci=h=>headers.findIndex(x=>x.includes(h));
+        const iTime=ci('交易时间'),iType=ci('交易类型'),iParty=ci('交易对方'),
+              iGoods=ci('商品'),iDir=ci('收/支'),iAmt=ci('金额'),
+              iStatus=Math.max(ci('当前状态'),ci('交易状态'));
+        const txns=[];
+        for(let i=hIdx+1;i<rows.length;i++){
+          const r=rows[i];if(!r||!r[iTime]) continue;
+          const dir=String(r[iDir]||'').trim();
+          if(dir==='/'||dir==='不计收支') continue;
+          const status=iStatus>=0?String(r[iStatus]||''):'';
+          if(status.includes('失败')||status.includes('已撤销')||status.includes('退款')) continue;
+          const amtStr=String(r[iAmt]||'').replace(/[¥￥,，\s]/g,'');
+          const amtAbs=parseFloat(amtStr);
+          if(isNaN(amtAbs)||amtAbs===0) continue;
+          const amount=dir==='收入'?amtAbs:-amtAbs;
+          const date=new Date(String(r[iTime]||'').trim());
+          if(isNaN(date)) continue;
+          const description=String(r[iGoods]||r[iType]||'').trim()||'—';
+          const counterparty=String(r[iParty]||'').trim();
+          txns.push({id:mkId(),date,dateStr:fmtDate(date),ym:toYM(date),
+            amount,currency:'CNY',description,counterparty,
+            category:categorize(description,counterparty),
+            type:amount>0?'income':'expense',source:'wechat',isDup:false});
+        }
+        resolve(txns);
+      }catch(err){reject(err)}
+    };
+    reader.onerror=reject;
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+// ─── Alipay CSV parser (fixed: ArrayBuffer → try UTF-8 then GBK) ─────────────
+function parseAlipay(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=e=>{
+      try{
+        const buf=e.target.result;
+        // Try UTF-8 (strict), fallback to GBK
+        let text;
+        try{ text=new TextDecoder('utf-8',{fatal:true}).decode(buf); }
+        catch(_){ text=new TextDecoder('gbk').decode(buf); }
+        // Strip BOM
+        if(text.charCodeAt(0)===0xFEFF) text=text.slice(1);
+        resolve(doParseAlipayText(text));
+      }catch(err){reject(err)}
+    };
+    reader.onerror=reject;
+    reader.readAsArrayBuffer(file); // always read as ArrayBuffer
+  });
+}
+
+function doParseAlipayText(text){
+  const rawLines=text.split(/\r?\n/);
+  // Find the header row: must contain both 交易时间 and 收/支 or 金额
+  let hIdx=-1;
+  for(let i=0;i<rawLines.length;i++){
+    const l=rawLines[i];
+    if(/(交易时间|交易创建时间)/.test(l) && /(收.支|金额)/.test(l)){hIdx=i;break}
+    // looser: just 交易时间 as first field
+    if(/^["\s]*(交易时间|交易创建时间)/.test(l)){hIdx=i;break}
+  }
+  if(hIdx<0){
+    // last resort: any line with 交易时间
+    for(let i=0;i<rawLines.length;i++){
+      if(/交易时间/.test(rawLines[i])){hIdx=i;break}
+    }
+  }
+  if(hIdx<0) return [];
+
+  // Only pass lines up to first "---" footer separator
+  const dataLines=[];
+  for(let i=hIdx;i<rawLines.length;i++){
+    if(/^-{4,}/.test(rawLines[i].trim())) break;
+    dataLines.push(rawLines[i]);
+  }
+  const csvText=dataLines.join('\n');
+  const result=Papa.parse(csvText,{header:true,skipEmptyLines:true,trimHeaders:true});
+  const headers=(result.meta.fields||[]).map(h=>(h||'').trim());
+
+  // Flexible field lookup: strip spaces and special chars from header
+  const fld=kw=>{
+    const k=kw.replace(/\s/g,'');
+    return headers.find(h=>h.replace(/\s/g,'').includes(k))||'';
+  };
+  const fTime=fld('交易时间')||fld('交易创建时间');
+  const fParty=fld('交易对方');
+  const fGoods=fld('商品名称')||fld('商品');
+  const fDir=fld('收/支');
+  const fAmt=fld('金额');
+  const fStatus=fld('交易状态');
+  const fCat=fld('交易分类');
+
+  if(!fTime||!fAmt){return []} // can't parse without these
+
+  const txns=[];
+  for(const rawRow of result.data){
+    // Trim all values
+    const row={};
+    for(const k of Object.keys(rawRow)) row[k]=(rawRow[k]||'').toString().trim();
+
+    const dir=(row[fDir]||'').trim();
+    if(!dir||dir==='不计收支') continue;
+    const status=(row[fStatus]||'').trim();
+    if(status.includes('失败')||status.includes('关闭')||status.includes('撤销')) continue;
+
+    const amtStr=(row[fAmt]||'').replace(/[,，\s¥￥]/g,'');
+    const amtAbs=parseFloat(amtStr);
+    if(isNaN(amtAbs)||amtAbs===0) continue;
+    const amount=dir==='收入'?amtAbs:-amtAbs;
+
+    const dateRaw=(row[fTime]||'').trim();
+    const date=new Date(dateRaw);
+    if(isNaN(date)) continue;
+
+    const description=(row[fGoods]||row[fCat]||'').trim()||'—';
+    const counterparty=(row[fParty]||'').trim();
+    txns.push({id:mkId(),date,dateStr:fmtDate(date),ym:toYM(date),
+      amount,currency:'CNY',description,counterparty,
+      category:categorize(description,counterparty),
+      type:amount>0?'income':'expense',source:'alipay',isDup:false});
+  }
+  return txns;
+}
+
+// ─── File dispatcher ──────────────────────────────────────────────────────────
+async function parseFile(file){
+  const n=file.name.toLowerCase();
+  if(n.endsWith('.pdf'))  return parsePDFFile(file);
+  if(n.endsWith('.xlsx')||n.endsWith('.xls')) return parseWeChat(file);
+  if(n.endsWith('.csv'))  return parseAlipay(file);
+  throw new Error('不支持的文件格式');
+}
+
+// ─── File upload handler ──────────────────────────────────────────────────────
+async function handleFiles(files){
+  const arr=Array.from(files);
+  if(!arr.length) return;
+  const listEl=document.getElementById('file-list');
+  for(const file of arr){
+    const item=document.createElement('div');
+    item.className='file-item';
+    item.innerHTML=`<span style="font-size:16px">${fileIcon(file.name)}</span>
+      <span class="fi-name">${file.name}</span>
+      <span class="fi-ok">解析中…</span>`;
+    listEl.appendChild(item);
+    const statusEl=item.querySelector('.fi-ok');
+    try{
+      const txns=await parseFile(file);
+      if(!txns.length){
+        statusEl.className='fi-err';
+        statusEl.textContent='未识别到交易数据';
+      }else{
+        S.transactions.push(...txns);
+        statusEl.textContent=`✓ ${txns.length} 条交易`;
+      }
+    }catch(err){
+      statusEl.className='fi-err';
+      statusEl.textContent='解析失败: '+err.message;
+      console.error(file.name,err);
+    }
+  }
+  if(S.transactions.length>0){
+    markDuplicates();
+    document.getElementById('dashboard').style.display='block';
+    initResizableCols();
+    buildFilters();
+    applyFilters();
+  }
+}
+function fileIcon(n){
+  n=n.toLowerCase();
+  if(n.endsWith('.pdf')) return '📄';
+  if(n.endsWith('.xlsx')||n.endsWith('.xls')) return '📊';
+  return '📋';
+}
+function addMoreFiles(){document.getElementById('file-input').click()}
+
+// ─── Smart dedup ──────────────────────────────────────────────────────────────
+function markDuplicates(){
+  S.transactions.forEach(t=>{t.isDup=false});
+  // Sort by timestamp for efficient sliding window
+  const sorted=[...S.transactions].sort((a,b)=>a.date-b.date);
+  for(let i=0;i<sorted.length;i++){
+    if(sorted[i].isDup) continue;
+    for(let j=i+1;j<sorted.length;j++){
+      const diff=sorted[j].date-sorted[i].date;
+      if(diff>86400001) break; // >1 day, stop inner loop
+      const ti=sorted[i],tj=sorted[j];
+      if(tj.isDup) continue;
+      if(ti.source===tj.source) continue;          // same source → not a dup
+      if(ti.type!==tj.type) continue;              // different type → not a dup
+      if(Math.abs(Math.abs(ti.amount)-Math.abs(tj.amount))>0.005) continue; // different amount
+      // Prefer richer descriptions: if ti is BOC and tj is not, keep tj (richer source)
+      if(ti.source==='boc'&&tj.source!=='boc'){
+        ti.isDup=true;
+        break; // ti is accounted for, stop inner loop
+      }else{
+        tj.isDup=true;
+      }
+    }
+  }
+  return S.transactions.filter(t=>t.isDup).length;
+}
+
+function toggleDedup(){
+  S.dedup=!S.dedup;
+  const tog=document.getElementById('dedup-toggle');
+  const lbl=document.getElementById('dedup-label');
+  tog.classList.toggle('on',S.dedup);
+  const dupCount=S.transactions.filter(t=>t.isDup).length;
+  lbl.textContent=S.dedup?`已开启（屏蔽 ${dupCount} 条）`:'已关闭';
+  applyFilters();
+}
+
+// ─── Filters ──────────────────────────────────────────────────────────────────
+function buildFilters(){
+  const vis=S.dedup?S.transactions.filter(t=>!t.isDup):S.transactions;
+  const months=[...new Set(vis.map(t=>t.ym))].sort().reverse();
+  const cats=[...new Set(vis.map(t=>t.category))].sort();
+  const sources=[...new Set(S.transactions.map(t=>t.source))];
+  const srcL={cmb:'招商银行',boc:'中国银行',wechat:'微信支付',alipay:'支付宝'};
+  const sel=(id,items,label)=>{
+    const el=document.getElementById(id);
+    el.innerHTML=`<option value="">全部${label}</option>`;
+    items.forEach(v=>{const o=document.createElement('option');o.value=v;
+      o.textContent=label==='来源'?(srcL[v]||v):v;el.appendChild(o)});
+  };
+  sel('filter-month',months,'月份');
+  sel('filter-category',cats,'分类');
+  sel('filter-source',sources,'来源');
+}
+
+function applyFilters(){
+  const {month,category,source,type,search}=S.filters;
+  const q=search.toLowerCase();
+  S.filtered=S.transactions.filter(t=>{
+    if(S.dedup&&t.isDup) return false;
+    if(month&&t.ym!==month) return false;
+    if(category&&t.category!==category) return false;
+    if(source&&t.source!==source) return false;
+    if(type&&t.type!==type) return false;
+    if(q&&!t.description.toLowerCase().includes(q)&&!t.counterparty.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  S.filtered.sort((a,b)=>{
+    const va=a[S.sortKey],vb=b[S.sortKey];
+    if(va<vb)return -S.sortDir;if(va>vb)return S.sortDir;return 0;
+  });
+  S.page=1;
+  updateStats();renderCharts();renderTable();
+}
+
+// ─── Stats ────────────────────────────────────────────────────────────────────
+function updateStats(){
+  const txns=S.filtered;
+  const expense=txns.filter(t=>t.type==='expense').reduce((s,t)=>s+Math.abs(t.amount),0);
+  const income=txns.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0);
+  const expC=txns.filter(t=>t.type==='expense').length;
+  const incC=txns.filter(t=>t.type==='income').length;
+  const months=new Set(txns.map(t=>t.ym)).size;
+  const srcL={cmb:'招行',boc:'中行',wechat:'微信',alipay:'支付宝'};
+  const sources=[...new Set(S.transactions.map(t=>t.source))];
+  document.getElementById('stat-expense').textContent=fmtMoney(expense);
+  document.getElementById('stat-expense-count').textContent=expC+' 笔支出';
+  document.getElementById('stat-income').textContent=fmtMoney(income);
+  document.getElementById('stat-income-count').textContent=incC+' 笔收入';
+  const net=income-expense;
+  const el=document.getElementById('stat-net');
+  el.textContent=(net>=0?'+':'')+fmtMoney(net);
+  el.className='value '+(net>=0?'red':'green');
+  document.getElementById('stat-months').textContent=months+' 个月';
+  const dupCount=S.transactions.filter(t=>t.isDup).length;
+  document.getElementById('stat-count').textContent=
+    S.transactions.length+(dupCount>0?`（含 ${dupCount} 条疑似重复）`:'');
+  document.getElementById('stat-sources').textContent='来源：'+sources.map(s=>srcL[s]||s).join('、');
+}
+
+// ─── Charts ───────────────────────────────────────────────────────────────────
+let pieChart=null,barChart=null;
+function renderCharts(){renderPie();renderBar()}
+function renderPie(){
+  const exp=S.filtered.filter(t=>t.type==='expense');
+  const bycat={};
+  for(const t of exp) bycat[t.category]=(bycat[t.category]||0)+Math.abs(t.amount);
+  const sorted=Object.entries(bycat).sort((a,b)=>b[1]-a[1]);
+  const labels=sorted.map(x=>x[0]),data=sorted.map(x=>x[1]);
+  const colors=labels.map(l=>CAT_COLORS[l]||CAT_COLORS['其他']);
+  const ctx=document.getElementById('pie-chart').getContext('2d');
+  if(pieChart)pieChart.destroy();
+  pieChart=new Chart(ctx,{type:'doughnut',
+    data:{labels,datasets:[{data,backgroundColor:colors,borderColor:'#161b22',borderWidth:2}]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{position:'right',labels:{color:'#e6edf3',font:{size:12},boxWidth:12,padding:8}},
+        tooltip:{callbacks:{label:c=>{const tot=c.dataset.data.reduce((a,b)=>a+b,0);
+          return ` ${c.label}: ¥${c.parsed.toFixed(2)} (${(c.parsed/tot*100).toFixed(1)}%)`}}}}}});
+}
+function renderBar(){
+  const allM=[...new Set(S.filtered.map(t=>t.ym))].sort();
+  const incD=allM.map(m=>S.filtered.filter(t=>t.ym===m&&t.type==='income').reduce((s,t)=>s+t.amount,0));
+  const expD=allM.map(m=>S.filtered.filter(t=>t.ym===m&&t.type==='expense').reduce((s,t)=>s+Math.abs(t.amount),0));
+  const ctx=document.getElementById('bar-chart').getContext('2d');
+  if(barChart)barChart.destroy();
+  barChart=new Chart(ctx,{type:'bar',
+    data:{labels:allM,datasets:[
+      {label:'支出',data:expD,backgroundColor:'rgba(248,81,73,.7)',borderColor:'#f85149',borderWidth:1,borderRadius:4},
+      {label:'收入',data:incD,backgroundColor:'rgba(63,185,80,.7)',borderColor:'#3fb950',borderWidth:1,borderRadius:4}
+    ]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{labels:{color:'#e6edf3',font:{size:12}}}},
+      scales:{x:{ticks:{color:'#8b949e',font:{size:11}},grid:{color:'rgba(48,54,61,.5)'}},
+        y:{ticks:{color:'#8b949e',font:{size:11},callback:v=>'¥'+v.toLocaleString()},grid:{color:'rgba(48,54,61,.5)'}}}}});
+}
+
+// ─── Table ────────────────────────────────────────────────────────────────────
+const SRC_LABELS={cmb:'招商银行',boc:'中国银行',wechat:'微信支付',alipay:'支付宝'};
+function renderTable(){
+  const total=S.filtered.length;
+  const pages=Math.max(1,Math.ceil(total/S.pageSize));
+  S.page=Math.min(S.page,pages);
+  const start=(S.page-1)*S.pageSize;
+  const slice=S.filtered.slice(start,start+S.pageSize);
+  document.getElementById('table-info').textContent=`共 ${total} 条，第 ${S.page}/${pages} 页`;
+  const tbody=document.getElementById('table-body');
+  if(!slice.length){tbody.innerHTML=`<tr><td colspan="6"><div class="empty-state">暂无数据</div></td></tr>`;renderPagination(0,1);return}
+  tbody.innerHTML=slice.map(t=>{
+    const color=CAT_COLORS[t.category]||CAT_COLORS['其他'];
+    const amtCls=t.type==='expense'?'amount-neg':'amount-pos';
+    const sign=t.type==='expense'?'-':'+';
+    const dupBadge=(!S.dedup&&t.isDup)?'<span class="dup-badge">重复</span>':'';
+    return `<tr class="${t.isDup&&!S.dedup?'is-dup':''}">
+      <td>${t.dateStr}</td>
+      <td title="${ea(t.description)}">${t.description}</td>
+      <td style="color:#8b949e" title="${ea(t.counterparty)}">${t.counterparty||'—'}</td>
+      <td><span class="cat-badge" style="background:${color}22;color:${color}">${t.category}</span></td>
+      <td style="text-align:right"><span class="${amtCls}">${sign}${fmtMoney(t.amount)}</span></td>
+      <td><span class="source-badge">${SRC_LABELS[t.source]||t.source}</span>${dupBadge}</td>
+    </tr>`;
+  }).join('');
+  renderPagination(total,pages);
+}
+function renderPagination(total,pages){
+  const pg=document.getElementById('pagination');
+  if(pages<=1){pg.innerHTML='';return}
+  const range=(s,e)=>Array.from({length:e-s+1},(_,i)=>s+i);
+  let pts;
+  if(pages<=7) pts=range(1,pages);
+  else if(S.page<=4) pts=[...range(1,5),'…',pages];
+  else if(S.page>=pages-3) pts=[1,'…',...range(pages-4,pages)];
+  else pts=[1,'…',...range(S.page-1,S.page+1),'…',pages];
+  let h=`<button class="page-btn" onclick="goPage(${S.page-1})" ${S.page<=1?'disabled':''}>‹</button>`;
+  for(const p of pts){
+    if(p==='…') h+=`<span style="padding:0 4px;color:#8b949e">…</span>`;
+    else h+=`<button class="page-btn ${p===S.page?'active':''}" onclick="goPage(${p})">${p}</button>`;
+  }
+  h+=`<button class="page-btn" onclick="goPage(${S.page+1})" ${S.page>=pages?'disabled':''}>›</button>`;
+  pg.innerHTML=h;
+}
+function goPage(p){
+  const pages=Math.ceil(S.filtered.length/S.pageSize);
+  if(p<1||p>pages) return;
+  S.page=p;renderTable();
+  document.querySelector('.table-card').scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+// ─── AI Chat ──────────────────────────────────────────────────────────────────
+const AI_MODEL='gemini-2.0-flash';
+let chatHistory=[];
+let aiOpen=false;
+
+function getApiKey(){return localStorage.getItem('gemini_api_key')||''}
+function saveApiKey(){
+  const v=document.getElementById('ai-key-input').value.trim();
+  if(!v){showToast('请输入 API Key');return}
+  localStorage.setItem('gemini_api_key',v);
+  document.getElementById('ai-key-row').style.display='none';
+  showToast('API Key 已保存 ✓');
+}
+function showKeyInput(){
+  const row=document.getElementById('ai-key-row');
+  const show=row.style.display==='none';
+  row.style.display=show?'flex':'none';
+  if(show){
+    document.getElementById('ai-key-input').value=getApiKey();
+    document.getElementById('ai-key-input').focus();
+  }
+}
+
+function toggleAI(){
+  aiOpen=!aiOpen;
+  document.getElementById('ai-panel').classList.toggle('open',aiOpen);
+  if(aiOpen&&!getApiKey()) setTimeout(showKeyInput,300);
+}
+
+function clearChat(){
+  chatHistory=[];
+  document.getElementById('ai-msgs').innerHTML=
+    '<div class="ai-msg assistant">对话已清空。有什么想问的关于账单的问题？</div>';
+}
+
+function buildSystemPrompt(){
+  const visible=S.dedup?S.transactions.filter(t=>!t.isDup):S.transactions;
+  if(!visible.length) return '你是一个个人财务助手。用户还没有上传账单数据，请提示他们先上传文件。';
+  const expense=visible.filter(t=>t.type==='expense').reduce((s,t)=>s+Math.abs(t.amount),0);
+  const income=visible.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0);
+  const months={};
+  visible.forEach(t=>{
+    if(!months[t.ym])months[t.ym]={e:0,i:0,n:0};
+    if(t.type==='expense'){months[t.ym].e+=Math.abs(t.amount);months[t.ym].n++}
+    else{months[t.ym].i+=t.amount;months[t.ym].n++}
+  });
+  const cats={};
+  visible.filter(t=>t.type==='expense').forEach(t=>{cats[t.category]=(cats[t.category]||0)+Math.abs(t.amount)});
+  const topExp=[...visible].filter(t=>t.type==='expense')
+    .sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount)).slice(0,15)
+    .map(t=>`${t.dateStr} [${t.category}] ${t.description} -¥${Math.abs(t.amount).toFixed(2)}`);
+  const ymRange=Object.keys(months).sort();
+  return `你是一个专业的个人财务分析助手，请用中文回答，给出具体数字。
+
+【账单数据摘要】
+时间范围：${ymRange[0]||'—'} 至 ${ymRange[ymRange.length-1]||'—'}
+总笔数：${visible.length} 笔  总支出：¥${expense.toFixed(2)}  总收入：¥${income.toFixed(2)}  净额：${income-expense>=0?'+':''}¥${(income-expense).toFixed(2)}
+
+【各月收支】
+${Object.entries(months).sort().map(([m,d])=>`${m}: 支出¥${d.e.toFixed(2)} 收入¥${d.i.toFixed(2)} 共${d.n}笔`).join('\n')}
+
+【支出分类排行】
+${Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`${c}: ¥${v.toFixed(2)} (${(v/expense*100).toFixed(1)}%)`).join('\n')}
+
+【金额最大的15笔支出】
+${topExp.join('\n')}
+
+请基于以上数据回答用户问题，尽量给出具体数字和可行的财务建议。`;
+}
+
+function appendMsg(role,text){
+  const el=document.createElement('div');
+  el.className=`ai-msg ${role}`;
+  el.textContent=text;
+  document.getElementById('ai-msgs').appendChild(el);
+  el.scrollIntoView({block:'end'});
+  return el;
+}
+
+async function sendAI(){
+  const input=document.getElementById('ai-input');
+  const msg=input.value.trim();
+  if(!msg) return;
+  const key=getApiKey();
+  if(!key){showKeyInput();showToast('请先输入 Google Gemini API Key');return}
+  input.value='';input.style.height='auto';
+  appendMsg('user',msg);
+  chatHistory.push({role:'user',parts:[{text:msg}]});
+  const sendBtn=document.getElementById('ai-send-btn');
+  sendBtn.disabled=true;
+  const thinkEl=appendMsg('assistant','思考中…');
+  thinkEl.classList.add('thinking');
+  try{
+    let fullText='';
+    await callGemini(chatHistory,key,(chunk)=>{
+      if(thinkEl.classList.contains('thinking')){
+        thinkEl.classList.remove('thinking');thinkEl.textContent='';
+      }
+      fullText+=chunk;
+      thinkEl.textContent=fullText;
+      thinkEl.scrollIntoView({block:'end'});
+    });
+    chatHistory.push({role:'model',parts:[{text:fullText}]});
+  }catch(err){
+    thinkEl.classList.remove('thinking');
+    thinkEl.textContent='错误：'+err.message;
+    thinkEl.style.color='var(--red)';
+    chatHistory.pop(); // remove failed user message
+  }finally{
+    sendBtn.disabled=false;
+    input.focus();
+  }
+}
+
+async function callGemini(messages,apiKey,onChunk){
+  const url=`https://generativelanguage.googleapis.com/v1beta/models/${AI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const resp=await fetch(url,{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({
+      system_instruction:{parts:[{text:buildSystemPrompt()}]},
+      contents:messages,
+      generationConfig:{maxOutputTokens:2048}
+    })
+  });
+  if(!resp.ok){
+    let errMsg='请求失败 '+resp.status;
+    try{const e=await resp.json();errMsg=e.error?.message||errMsg}catch(_){}
+    if(resp.status===400||resp.status===403) errMsg='API Key 无效，请重新设置';
+    throw new Error(errMsg);
+  }
+  const j=await resp.json();
+  const text=j.candidates?.[0]?.content?.parts?.[0]?.text||'';
+  if(text) onChunk(text);
+}
+
+function quickAsk(q){
+  document.getElementById('ai-input').value=q;
+  sendAI();
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+// Escape special chars for HTML attribute values (title=)
+function ea(s){return(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+
+// ─── Resizable columns ────────────────────────────────────────────────────────
+let _colsInited=false;
+function initResizableCols(){
+  if(_colsInited) return;
+  _colsInited=true;
+  const table=document.getElementById('bill-table');
+  const ths=Array.from(table.querySelectorAll('thead th'));
+
+  // Set explicit table width = max(sum of col widths, container width)
+  const syncTableWidth=()=>{
+    const total=ths.reduce((s,th)=>s+th.offsetWidth,0);
+    const wrap=table.closest('.table-wrap');
+    table.style.width=Math.max(total,wrap?wrap.offsetWidth:0)+'px';
+  };
+  syncTableWidth();
+
+  ths.forEach(th=>{
+    const handle=document.createElement('div');
+    handle.className='rh';
+    // Prevent sort trigger on handle click
+    handle.addEventListener('click',e=>e.stopPropagation());
+    th.appendChild(handle);
+
+    handle.addEventListener('mousedown',e=>{
+      e.preventDefault();
+      e.stopPropagation();
+      const startX=e.clientX;
+      const startW=th.offsetWidth;
+      handle.classList.add('dragging');
+      document.body.style.userSelect='none';
+      document.body.style.cursor='col-resize';
+
+      const onMove=e=>{
+        const w=Math.max(60,startW+(e.clientX-startX));
+        th.style.width=w+'px';
+        syncTableWidth();
+      };
+      const onUp=()=>{
+        handle.classList.remove('dragging');
+        document.body.style.userSelect='';
+        document.body.style.cursor='';
+        document.removeEventListener('mousemove',onMove);
+        document.removeEventListener('mouseup',onUp);
+      };
+      document.addEventListener('mousemove',onMove);
+      document.addEventListener('mouseup',onUp);
+    });
+  });
+}
+
+// ─── Event listeners ──────────────────────────────────────────────────────────
+document.getElementById('file-input').addEventListener('change',e=>{handleFiles(e.target.files);e.target.value=''});
+const dz=document.getElementById('drop-zone');
+dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('drag-over')});
+dz.addEventListener('dragleave',()=>dz.classList.remove('drag-over'));
+dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('drag-over');handleFiles(e.dataTransfer.files)});
+dz.addEventListener('click',e=>{if(e.target.tagName==='BUTTON')return;document.getElementById('file-input').click()});
+
+['filter-month','filter-category','filter-source'].forEach(id=>{
+  document.getElementById(id).addEventListener('change',function(){
+    S.filters[id.replace('filter-','')]=this.value;applyFilters();
+  });
+});
+document.getElementById('search-input').addEventListener('input',function(){S.filters.search=this.value;applyFilters()});
+document.querySelectorAll('.type-toggle button').forEach(btn=>{
+  btn.addEventListener('click',function(){
+    document.querySelectorAll('.type-toggle button').forEach(b=>b.classList.remove('active'));
+    this.classList.add('active');S.filters.type=this.dataset.type;applyFilters();
+  });
+});
+document.querySelectorAll('th[data-sort]').forEach(th=>{
+  th.addEventListener('click',function(){
+    const key=this.dataset.sort;
+    if(S.sortKey===key)S.sortDir*=-1;else{S.sortKey=key;S.sortDir=-1}
+    document.querySelectorAll('th[data-sort]').forEach(t=>t.classList.remove('sort-asc','sort-desc'));
+    this.classList.add(S.sortDir===-1?'sort-desc':'sort-asc');applyFilters();
+  });
+});
+// AI textarea auto-resize
+document.getElementById('ai-input').addEventListener('input',function(){
+  this.style.height='auto';this.style.height=Math.min(this.scrollHeight,100)+'px';
+});
+// Close AI panel on outside click
+document.addEventListener('click',e=>{
+  if(!aiOpen) return;
+  const panel=document.getElementById('ai-panel');
+  const fab=document.querySelector('.ai-fab');
+  if(!panel.contains(e.target)&&!fab.contains(e.target)){aiOpen=false;panel.classList.remove('open')}
+});
+// Init API key display
+if(getApiKey()) document.getElementById('ai-key-input').value=getApiKey();
+</script>
+</body>
+</html>
